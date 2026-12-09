@@ -239,6 +239,14 @@ body.view #chartTitle:hover{border-color:transparent}
 .vac-list i{width:8px;height:8px;border-radius:50%;flex:none}
 .vac-list span{flex:1;min-width:0;display:flex;flex-direction:column}
 .vac-list small{color:var(--muted);font-size:12px}
+.off-box{display:flex;flex-direction:column;gap:10px;background:var(--danger-soft);border:1px dashed color-mix(in srgb,var(--danger) 45%,var(--rule));border-radius:10px;padding:12px}
+.off-box b{color:var(--danger);font-size:13px;letter-spacing:.02em}
+.off-box .row{display:flex;gap:8px;flex-wrap:wrap}
+.off-box small{color:var(--muted);font-size:12px;line-height:1.4}
+.off-list button{border-color:color-mix(in srgb,var(--danger) 40%,var(--rule))}
+.off-list button:hover{background:var(--danger-soft)}
+.off-sum{font-size:13px;color:var(--muted);line-height:1.5}
+.off-sum b{color:var(--ink);font-family:var(--f-mono);font-weight:500;font-variant-numeric:tabular-nums}
 .vac-note{background:var(--warn-soft);border:1px solid color-mix(in srgb,var(--warn) 30%,var(--rule));border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.45}
 .keys{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;margin:0;font-size:13px;line-height:1.4}
 .keys dt{white-space:nowrap}
@@ -439,6 +447,19 @@ let nodes=new Map();
 /* Salários: ficam fora dos dados das pessoas (users/{uid}/charts/{id}/privado/salarios),
    por isso nunca aparecem no link de visualização nem na imagem exportada. */
 let sal=new Map(),salSynced='{}',salRef=null,salUnsub=null;
+/* Desligamentos previstos: também ficam à parte (privado/desligamentos), visíveis só para o dono */
+let off=new Map(),offSynced='{}',offRef=null,offUnsub=null;
+function offJSON(){const o={};for(const k of [...off.keys()].sort()){if(ready&&!nodes.has(k))continue;const v=off.get(k)||{};o[k]={note:String(v.note||'').slice(0,200),at:Number(v.at)||0}}return JSON.stringify(o)}
+function canonOff(d){const o={};for(const k of Object.keys(d||{}).sort()){const v=d[k];if(!v||typeof v!=='object')continue;o[k]={note:String(v.note||'').slice(0,200),at:Number(v.at)||0}}return JSON.stringify(o)}
+function onOff(s){
+  const js=canonOff(s.exists?s.data():{});
+  if(js===offSynced)return;
+  if(offJSON()!==offSynced)return;
+  off=new Map(Object.entries(JSON.parse(js)));offSynced=js;
+  if(ready&&hist.length<=1){hist=[];hi=-1;pushHist();updateUndo()}
+  if(ready)render();
+}
+const isLeaving=n=>!!n&&!viewOnly&&off.has(n.id)&&!isVacant(n);
 let hideMoney=false;try{hideMoney=localStorage.getItem('organograma-ocultar-salarios')==='1'}catch(e){}
 const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const money=v=>hideMoney?'R$ ••••••':BRL.format(v||0);
@@ -490,8 +511,8 @@ function norm(d){d=d||{};return{
   lvl:Math.max(0,Math.min(9,Math.round(Number(d.lvl)||0)))}}
 const ser=n=>JSON.stringify(norm(n));
 function normMeta(d){d=d||{};return{title:String(d.title||'Organograma').slice(0,80),compact:d.compact!==false}}
-function snapshot(){return JSON.stringify({meta,people:[...nodes.values()].map(n=>({id:n.id,...norm(n),...(sal.has(n.id)?{salary:sal.get(n.id)}:{})}))})}
-function loadState(s){const o=typeof s==='string'?JSON.parse(s):s;meta=normMeta(o.meta||o);nodes=new Map();sal=new Map();for(const p of (o.people||[])){if(!p||!p.id)continue;const id=String(p.id).replace(/[^\w-]/g,'').slice(0,40)||uid();nodes.set(id,{id,...norm(p)});const sv=Number(p.salary);if(p.salary!=null&&p.salary!==''&&Number.isFinite(sv)&&sv>=0)sal.set(id,sv)}}
+function snapshot(){return JSON.stringify({meta,people:[...nodes.values()].map(n=>({id:n.id,...norm(n),...(sal.has(n.id)?{salary:sal.get(n.id)}:{}),...(off.has(n.id)?{off:off.get(n.id)}:{})}))})}
+function loadState(s){const o=typeof s==='string'?JSON.parse(s):s;meta=normMeta(o.meta||o);nodes=new Map();sal=new Map();off=new Map();for(const p of (o.people||[])){if(!p||!p.id)continue;const id=String(p.id).replace(/[^\w-]/g,'').slice(0,40)||uid();nodes.set(id,{id,...norm(p)});const sv=Number(p.salary);if(p.salary!=null&&p.salary!==''&&Number.isFinite(sv)&&sv>=0)sal.set(id,sv);if(p.off&&typeof p.off==='object')off.set(id,{note:String(p.off.note||'').slice(0,200),at:Number(p.off.at)||Date.now()})}}
 
 /* ---------------- layout ---------------- */
 function kidsOf(id){return byParent.get(id)||[]}
@@ -600,8 +621,8 @@ function cardMarkup(n,C,F,photoSrc){
   const col=nodeColor(n),isSel=C.screen&&n.id===sel,cy=H/2;
   let s=`<g class="card" data-id="${esc(n.id)}" transform="translate(${n._x} ${n._y})">`;
   if(isSel)s+=`<rect x="-5" y="-5" width="${W+10}" height="${H+10}" rx="14" style="fill:none;stroke:${C.accent};stroke-width:2.5px"/>`;
-  const vac=isVacant(n);
-  s+=`<rect class="cbg" width="${W}" height="${H}" rx="10" style="fill:${vac?C.vac:C.card};stroke:${C.edge};stroke-width:1px${n.kind==='assistant'?';stroke-dasharray:5 4':''}"/>`;
+  const vac=isVacant(n),leaving=C.screen&&isLeaving(n);
+  s+=`<rect class="cbg" width="${W}" height="${H}" rx="10" style="fill:${vac?C.vac:C.card};stroke:${leaving?'var(--danger)':C.edge};stroke-width:${leaving?1.5:1}px${n.kind==='assistant'||leaving?';stroke-dasharray:5 4':''}"/>`;
   s+=`<rect width="6" height="${H}" clip-path="url(#cclip)" style="fill:${col}"/>`;
   const src=photoSrc!==undefined?photoSrc:photoURL(n.photo);
   s+=`<g class="av${src?' has':''}" data-av="1"><circle cx="46" cy="${cy}" r="31" style="fill:${col}"/>`;
@@ -610,8 +631,9 @@ function cardMarkup(n,C,F,photoSrc){
   else s+=`<text x="46" y="${cy+7}" text-anchor="middle" style="font:${F.ini};fill:#ffffff">${esc(initials(n.name))}</text>`;
   s+='</g>';
   const tx=88,mw=W-tx-12;
-  const name=ellip(n.name||'Sem nome',F.name,vac?mw-50:mw);
+  const name=ellip(n.name||'Sem nome',F.name,vac||leaving?mw-50:mw);
   if(vac)s+=`<rect x="${W-56}" y="17" width="46" height="18" rx="9" style="fill:none;stroke:${C.warn};stroke-width:1px"/><text x="${W-33}" y="30" text-anchor="middle" style="font:${F.dept};letter-spacing:.06em;fill:${C.warn}">VAGA</text>`;
+  else if(leaving)s+=`<rect x="${W-56}" y="17" width="46" height="18" rx="9" style="fill:var(--danger-soft);stroke:var(--danger);stroke-width:1px"/><text x="${W-33}" y="30" text-anchor="middle" style="font:${F.dept};letter-spacing:.06em;fill:var(--danger)">SAÍDA</text><title>Desligamento previsto${off.get(n.id).note?': '+esc(off.get(n.id).note):''}</title>`;
   const tl=wrap(n.title,F.title,mw,2);
   s+=`<text x="${tx}" y="31" style="font:${F.name};fill:${C.ink}">${esc(name)}</text>`;
   tl.forEach((t,i)=>{s+=`<text x="${tx}" y="${50+i*15.5}" style="font:${F.title};fill:${C.muted}">${esc(t)}</text>`});
@@ -691,6 +713,7 @@ async function save(){
       for(const id of [...synced.keys()])if(!nodes.has(id))ops.push({id,del:true});
       const mjs=JSON.stringify(meta);
       if(mjs!==metaSynced){const prev=metaSynced;metaSynced=mjs;try{await (fsPhotos?metaRef.set(JSON.parse(mjs),{merge:true}):metaRef.set(JSON.parse(mjs)))}catch(e){metaSynced=prev;throw e}}
+      if(offRef&&ready){const ojs=offJSON();if(ojs!==offSynced){const prev=offSynced;offSynced=ojs;try{await offRef.set(JSON.parse(ojs))}catch(e){offSynced=prev;throw e}}}
       if(salRef&&ready){const sjs=salJSON();if(sjs!==salSynced){const prev=salSynced;salSynced=sjs;try{await salRef.set(JSON.parse(sjs))}catch(e){salSynced=prev;throw e}}}
       let i=0,err=null;
       const worker=async()=>{while(i<ops.length&&!err){const op=ops[i++];const prev=synced.get(op.id);
@@ -883,11 +906,11 @@ let charts=[],chartId=null,unsubPeople=null,unsubMeta=null;
 async function openChart(cid){
   if(!cid||cid===chartId)return;
   if(chartId){clearTimeout(saveTimer);try{await save()}catch(e){}}
-  if(unsubPeople)unsubPeople();if(unsubMeta)unsubMeta();if(salUnsub){salUnsub();salUnsub=null}
+  if(unsubPeople)unsubPeople();if(unsubMeta)unsubMeta();if(salUnsub){salUnsub();salUnsub=null}if(offUnsub){offUnsub();offUnsub=null}
   chartId=cid;
   try{localStorage.setItem(lastKey(),cid)}catch(e){}
   try{history.replaceState(null,'','#'+encodeURIComponent(cid))}catch(e){}
-  nodes=new Map();synced=new Map();sel=null;ready=false;hist=[];hi=-1;sal=new Map();salSynced='{}';
+  nodes=new Map();synced=new Map();sel=null;ready=false;hist=[];hi=-1;sal=new Map();salSynced='{}';off=new Map();offSynced='{}';
   const c=charts.find(x=>x.id===cid);
   meta={title:c?c.title:'Organograma',compact:true};metaSynced=JSON.stringify(meta);
   syncTitle();renderTabs();render();buildPanel();
@@ -895,6 +918,8 @@ async function openChart(cid){
   metaRef=ref;col=ref.collection('people');
   salRef=ref.collection('privado').doc('salarios');
   salUnsub=salRef.onSnapshot(s=>{if(chartId===cid)onSal(s)},()=>{});
+  offRef=ref.collection('privado').doc('desligamentos');
+  offUnsub=offRef.onSnapshot(s=>{if(chartId===cid)onOff(s)},()=>{});
   unsubMeta=ref.onSnapshot(s=>{if(chartId===cid)onMeta({exists:s.exists,data:()=>s.data()})},()=>{});
   unsubPeople=col.onSnapshot(snap=>{if(chartId===cid)onPeople(snap)},failInit);
 }
@@ -944,6 +969,7 @@ async function newChart(data){
   const cid=uid(),order=charts.reduce((m,c)=>Math.max(m,c.order),0)+1,title=data?data.title:'Novo organograma';
   try{
     if(data&&data.people.length){for(let i=0;i<data.people.length;i+=400){const b=db.batch();data.people.slice(i,i+400).forEach(p=>b.set(uc('charts').doc(cid).collection('people').doc(p.id),norm(p)));await b.commit()}}
+    if(data&&data.off&&Object.keys(data.off).length)await uc('charts').doc(cid).collection('privado').doc('desligamentos').set(data.off);
     if(data&&data.sal&&Object.keys(data.sal).length)await uc('charts').doc(cid).collection('privado').doc('salarios').set(data.sal);
     await uc('charts').doc(cid).set({title,compact:data?data.compact:true,order,createdAt:Date.now()});
     if(!charts.some(c=>c.id===cid))charts.push({id:cid,title,order,createdAt:Date.now()});
@@ -953,7 +979,7 @@ async function newChart(data){
   }catch(e){toast('Não consegui criar o organograma. Confira as regras do Firestore.')}
 }
 function duplicateChart(){
-  newChart({title:(meta.title||'Organograma')+' (cópia)',compact:meta.compact,people:[...nodes.values()].map(n=>({id:n.id,...norm(n)})),sal:JSON.parse(salJSON())});
+  newChart({title:(meta.title||'Organograma')+' (cópia)',compact:meta.compact,people:[...nodes.values()].map(n=>({id:n.id,...norm(n)})),sal:JSON.parse(salJSON()),off:JSON.parse(offJSON())});
 }
 function confirmDeleteChart(){
   if(mode!=='db')return;
@@ -965,8 +991,9 @@ function confirmDeleteChart(){
     const next=charts.find(c=>c.id!==cid);
     try{
       clearTimeout(saveTimer);
-      if(unsubPeople)unsubPeople();if(unsubMeta)unsubMeta();unsubPeople=unsubMeta=null;if(salUnsub){salUnsub();salUnsub=null}salRef=null;
-      nodes=new Map();synced=new Map();sal=new Map();salSynced='{}';
+      if(unsubPeople)unsubPeople();if(unsubMeta)unsubMeta();unsubPeople=unsubMeta=null;if(salUnsub){salUnsub();salUnsub=null}salRef=null;if(offUnsub){offUnsub();offUnsub=null}offRef=null;
+      nodes=new Map();synced=new Map();sal=new Map();salSynced='{}';off=new Map();offSynced='{}';
+      try{await ref.collection('privado').doc('desligamentos').delete()}catch(e){}
       try{await ref.collection('privado').doc('salarios').delete()}catch(e){}
       const ps=await ref.collection('people').get();
       for(let i=0;i<ps.docs.length;i+=400){const b=db.batch();ps.docs.slice(i,i+400).forEach(d=>b.delete(d.ref));await b.commit()}
@@ -1228,6 +1255,11 @@ function buildPanel(open){
   <div class="team"><div><b>${direct}</b> direto${direct===1?'':'s'} · <b>${total}</b> no total${teamVac?` · <b style="color:var(--warn)">${teamVac}</b> vaga${teamVac===1?'':'s'}`:''}</div>${direct?`<button class="btn" data-a="collapse">${n.collapsed?'Mostrar equipe':'Recolher equipe'}</button>`:''}</div>
   ${teamSal?`<div class="team-sal">Folha da equipe abaixo: <b>${money(teamSal)}</b></div>`:''}
   <div class="row" style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" data-a="child">+ Subordinado</button><button class="btn" data-a="sibling">+ Colega</button><button class="btn" data-a="assistant">+ Assistente</button></div>
+  ${isVacant(n)?'':off.has(n.id)?`<div class="off-box"><b>DESLIGAMENTO PREVISTO</b>
+    <div class="field"><label for="f-offnote">Observação</label><input id="f-offnote" maxlength="200" placeholder="Ex.: aguardando contratação do substituto"></div>
+    <div class="row"><button class="btn danger" data-a="offdone">Concluir desligamento</button><button class="btn" data-a="offcancel">Cancelar marcação</button></div>
+    <small>Ao concluir, o cartão vira VAZIO e mantém cargo, área, gestor, nível e salário. Só você vê esta marcação: ela não aparece no link de visualização nem na imagem exportada.</small></div>`
+    :`<div class="field"><span class="fl">Desligamento</span><div><button class="btn" data-a="offmark">Marcar desligamento previsto</button></div></div>`}
   <div class="danger-zone">
     <button class="btn danger" data-a="del">Excluir pessoa${direct?' (equipe sobe para o gestor)':''}</button>
     ${total?`<button class="btn danger" data-a="delteam" data-n="${total+1}">Excluir junto com a equipe (${total+1} pessoas)</button>`:''}
@@ -1239,6 +1271,7 @@ function fillPanel(force){
   const n=sel&&nodes.get(sel);if(!n)return;
   const inPanel=panel.contains(document.activeElement);
   for(const el of pinner.querySelectorAll('[data-k]')){if(force||document.activeElement!==el)el.value=n[el.dataset.k]||''}
+  const fon=$('#f-offnote');if(fon&&(force||document.activeElement!==fon))fon.value=(off.get(n.id)||{}).note||'';
   const flv=$('#f-lvl');if(flv&&(force||document.activeElement!==flv))flv.value=String(n.lvl||0);
   const fsal=$('#f-sal');if(fsal&&(force||document.activeElement!==fsal)){const v=sal.get(n.id);fsal.value=v!=null?fmtNum(v):'';fsal.classList.remove('bad')}
   const mg=$('#f-mgr');if(mg&&(force||document.activeElement!==mg))mg.value=n.parentId&&nodes.has(n.parentId)?n.parentId:'';
@@ -1253,6 +1286,15 @@ function fillPanel(force){
 function refreshPanel(){
   if((sel||null)!==panelFor){buildPanel();return}
   if(sel){if(viewOnly)buildPanel();else fillPanel(false)}else if(!panel.contains(document.activeElement))pinner.innerHTML=overviewHTML();
+}
+function offHTML(all){
+  if(viewOnly)return '';
+  const list=all.filter(isLeaving).sort((a,b)=>((off.get(a.id)||{}).at||0)-((off.get(b.id)||{}).at||0));
+  if(!list.length)return '';
+  const occ=all.filter(n=>!isVacant(n)).length,s=list.reduce((t,n)=>t+(sal.get(n.id)||0),0);
+  return `<div class="field"><span class="fl">Desligamentos previstos (${list.length})</span>
+  <ul class="vac-list off-list">${list.map(n=>{const o=off.get(n.id)||{};return `<li><button data-vac="${esc(n.id)}"><i style="background:var(--danger)"></i><span>${esc(n.name||'Sem nome')}<small>${esc([n.title,o.note].filter(Boolean).join(' · '))}</small></span></button></li>`}).join('')}</ul>
+  <div class="off-sum">Depois dos desligamentos: <b>${occ-list.length}</b> de <b>${all.length}</b> posições ocupadas${s?` · saem <b>${money(s)}</b> da folha (passam a contar como vaga)`:''}.</div></div>`;
 }
 function moneyHTML(all,vacs,legend){
   const sum=a=>a.reduce((t,n)=>t+(sal.get(n.id)||0),0);
@@ -1284,6 +1326,7 @@ function overviewHTML(){
   ${all.length?`<div class="fill"><div class="fill-bar" role="img" aria-label="${pct}% do quadro preenchido"><i style="width:${pct}%"></i></div><small>${pct}% do quadro preenchido</small></div>`:''}
   <div class="stats two"><div class="stat"><b>${depth}</b><span>níveis</span></div><div class="stat"><b>${areas}</b><span>áreas</span></div></div>
   ${viewOnly||!all.length?'':moneyHTML(all,vacs,legend)}
+  ${offHTML(all)}
   ${vacs.length?`<div class="field"><span class="fl">Vagas em aberto</span><ul class="vac-list">${vacs.sort((a,b)=>key(a.dept).localeCompare(key(b.dept))||key(a.title).localeCompare(key(b.title))).map(n=>{const mg=nodes.get(n.parentId);return `<li><button data-vac="${esc(n.id)}"><i style="background:${nodeColor(n)}"></i><span>${esc(n.title||'Cargo não informado')}<small>${esc([n.dept,mg&&!isVacant(mg)?'reporta a '+mg.name:''].filter(Boolean).join(' · '))}</small></span></button></li>`}).join('')}</ul></div>`:''}
   ${legend.length?`<div class="field"><span class="fl">Áreas</span><ul class="legend">${legend.map(x=>`<li><i style="background:${x.c}"></i><span>${esc(x.label)}</span><em>${x.n}${x.v?` · <b>${x.v} vaga${x.v===1?'':'s'}</b>`:''}</em></li>`).join('')}</ul></div>`:''}
   <p class="note">Cartões com o nome “VAZIO” contam como vaga em aberto.</p>
@@ -1295,6 +1338,7 @@ function overviewHTML(){
     <dt><kbd>Ctrl</kbd> + roda</dt><dd>zoom</dd>`:`
     <dt>Clique</dt><dd>seleciona o cartão para editar</dd>
     <dt>Arrastar cartão</dt><dd>solte sobre outra pessoa para mudar o gestor</dd>
+    <dt>Desligamento</dt><dd>marque no painel da pessoa; só você vê e, ao concluir, a posição vira vaga</dd>
     <dt>Nível do cargo</dt><dd>organiza a equipe de um gestor em faixas, sem mudar a quem cada um responde</dd>
     <dt>Arrastar foto</dt><dd>solte uma imagem sobre um cartão</dd>
     <dt><kbd>Tab</kbd></dt><dd>adiciona subordinado</dd>
@@ -1306,10 +1350,12 @@ function overviewHTML(){
   <p class="note">${viewOnly?'Visualização somente leitura. O organograma se atualiza sozinho quando o responsável faz alterações.':mode==='db'?(me?'As alterações são salvas automaticamente na sua conta. Só você vê estes organogramas.':'As alterações são salvas automaticamente e aparecem para todos que abrirem esta página.'):'As alterações ficam salvas neste navegador. Exporte um backup em Arquivo para levar a outro computador.'}</p>`;
 }
 pinner.addEventListener('input',e=>{const el=e.target,n=sel&&nodes.get(sel);
+  if(n&&el.id==='f-offnote'){const v=off.get(n.id);if(v){off.set(n.id,{...v,note:el.value.slice(0,200)});touch()}return}
   if(n&&el.id==='f-sal'){const v=parseMoney(el.value);el.classList.toggle('bad',Number.isNaN(v));if(Number.isNaN(v))return;if(v===null)sal.delete(n.id);else sal.set(n.id,v);touch();return}
   if(!n||!el.dataset.k)return;n[el.dataset.k]=el.value;touch();if(el.dataset.k==='name'||el.dataset.k==='dept')fillPanel(false)});
 pinner.addEventListener('focusin',e=>{if(e.target.id==='f-sal'&&sel)salEditStart={id:sel,v:sal.get(sel)}});
 pinner.addEventListener('change',e=>{const el=e.target;
+  if(el.id==='f-offnote'){pushHist();updateUndo();return}
   if(el.id==='f-lvl'&&sel){const n=nodes.get(sel);if(!n)return;const v=Number(el.value)||0;if(v===n.lvl)return;
     n.lvl=v;const ck=cargoKey(n.title),changed=[];
     if(ck)for(const o of nodes.values()){if(o.id!==n.id&&cargoKey(o.title)===ck&&o.lvl!==v){changed.push([o.id,o.lvl]);o.lvl=v}}
@@ -1347,6 +1393,11 @@ pinner.addEventListener('click',e=>{
   if(b.dataset.a==='togglemoney'||b.dataset.a==='showmoney'){hideMoney=b.dataset.a==='showmoney'?false:!hideMoney;try{localStorage.setItem('organograma-ocultar-salarios',hideMoney?'1':'0')}catch(e){}buildPanel();return}
   if(b.dataset.go){sel=b.dataset.go;reveal(b.dataset.go);return}
   if(b.dataset.vac){reveal(b.dataset.vac);return}
+  if(b.dataset.a==='offmark'||b.dataset.a==='offcancel'||b.dataset.a==='offdone'){const n=sel&&nodes.get(sel);if(!n)return;
+    if(b.dataset.a==='offmark'){off.set(n.id,{note:'',at:Date.now()});commit();buildPanel();setTimeout(()=>$('#f-offnote')?.focus(),30);return}
+    if(b.dataset.a==='offcancel'){off.delete(n.id);commit();buildPanel();toast('Marcação de desligamento removida.','Desfazer',undo);return}
+    const nm=n.name;off.delete(n.id);n.name='VAZIO';n.photo='';n.email='';n.phone='';
+    commit();buildPanel();toast(`Desligamento de ${nm} concluído. A posição agora é uma vaga em aberto.`,'Desfazer',undo);return}
   if(!n)return;
   if(b.dataset.kind){if(b.dataset.kind!==n.kind){n.kind=b.dataset.kind;commit()}return}
   if(b.dataset.color!=null&&b.classList.contains('sw')){n.color=b.dataset.color;commit();return}
@@ -1593,7 +1644,7 @@ async function exportPNG(){
   }catch(e){toast('Não consegui gerar a imagem. Tente remover fotos muito grandes.')}
 }
 async function exportJSON(){
-  const people=await Promise.all([...nodes.values()].map(async n=>{const o={id:n.id,...norm(n)};if(sal.has(n.id))o.salary=sal.get(n.id);if(o.photo&&(o.photo.startsWith('/')||o.photo.startsWith('fs:')))o.photo=await toDataURL(o.photo);return o}));
+  const people=await Promise.all([...nodes.values()].map(async n=>{const o={id:n.id,...norm(n)};if(sal.has(n.id))o.salary=sal.get(n.id);if(off.has(n.id))o.off=off.get(n.id);if(o.photo&&(o.photo.startsWith('/')||o.photo.startsWith('fs:')))o.photo=await toDataURL(o.photo);return o}));
   const txt=JSON.stringify({title:meta.title,compact:meta.compact,exportedAt:new Date().toISOString(),people},null,1);
   const fname=(key(meta.title).replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'organograma')+'-backup.json';
   if(!window.claude){saveFile(fname,new Blob([txt],{type:'application/json'}));toast('Backup baixado.');return}

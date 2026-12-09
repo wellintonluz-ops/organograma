@@ -226,6 +226,26 @@ body.view #chartTitle:hover{border-color:transparent}
 .legend span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .legend em{font-style:normal;font-family:var(--f-mono);font-size:12px;color:var(--muted);white-space:nowrap}
 .legend em b{font-weight:500;color:var(--warn)}
+.card.dim{opacity:.25}
+.shift-seg{display:flex;flex-wrap:wrap;border:1px solid var(--rule);border-radius:9px;overflow:hidden}
+.shift-seg button{flex:1 1 auto;border:0;background:var(--panel-2);padding:7px 10px;cursor:pointer;font-weight:500;white-space:nowrap}
+.shift-seg button+button{border-left:1px solid var(--rule)}
+.shift-seg button[aria-pressed="true"]{background:var(--accent);color:var(--accent-ink);font-weight:600}
+.shift-tbl-wrap{overflow-x:auto;border:1px solid var(--rule);border-radius:10px}
+.shift-tbl{width:100%;border-collapse:collapse;font-size:13px;font-variant-numeric:tabular-nums}
+.shift-tbl th{font-size:10.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;color:var(--muted);text-align:right;padding:7px 6px;background:var(--panel-2);border-bottom:1px solid var(--rule);white-space:nowrap}
+.shift-tbl th:first-child,.shift-tbl td:first-child{text-align:left}
+.shift-tbl td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--rule);white-space:nowrap;font-size:12.5px}
+.shift-tbl th:first-child,.shift-tbl td:first-child{padding-left:10px}.shift-tbl th:last-child,.shift-tbl td:last-child{padding-right:10px}
+.shift-tbl td:first-child{font-family:var(--f-body);font-size:13px}
+.shift-tbl tr[data-shift]{cursor:pointer}
+.shift-tbl tr[data-shift]:hover td{background:var(--accent-soft)}
+.shift-tbl tr.on td{background:var(--accent-soft)}
+.shift-tbl tr.total td{font-weight:700;border-bottom:0}
+.shift-tbl .v{color:var(--warn)}
+.shift-tbl .o{color:var(--danger)}
+.scope-note{font-size:12.5px;color:var(--muted);line-height:1.45}
+.scope-note b{color:var(--ink)}
 .stats.two{grid-template-columns:repeat(2,1fr)}
 .stat.vac b{color:var(--warn)}
 .stat.vac{background:var(--warn-soft);border-color:color-mix(in srgb,var(--warn) 30%,var(--rule))}
@@ -408,7 +428,7 @@ const FIREBASE_CONFIG={
 /* ---------------- constantes ---------------- */
 const W=248,H=96,GX=26,GY=64,AS=18,AO=16;
 const PALETTE=['#2f6db5','#c2582b','#2e8b6a','#8a5cc2','#b8892a','#c23f6a','#3a8c9e','#64748b'];
-const SCREEN_F={name:'600 15px Archivo, Arial, sans-serif',title:'400 12.5px "Public Sans", Arial, sans-serif',dept:'600 10px "Public Sans", Arial, sans-serif',ini:'600 20px Archivo, Arial, sans-serif',pill:'500 11px "IBM Plex Mono", monospace'};
+const SCREEN_F={name:'600 15px Archivo, Arial, sans-serif',title:"400 12.5px 'Public Sans', Arial, sans-serif",dept:"600 10px 'Public Sans', Arial, sans-serif",ini:'600 20px Archivo, Arial, sans-serif',pill:"500 11px 'IBM Plex Mono', monospace"};
 const EXPORT_F={name:'bold 15px Arial, Helvetica, sans-serif',title:'12.5px Arial, Helvetica, sans-serif',dept:'bold 10px Arial, Helvetica, sans-serif',ini:'bold 20px Arial, Helvetica, sans-serif',pill:'11px Arial, Helvetica, sans-serif'};
 const SCREEN_C={card:'var(--card)',edge:'var(--card-edge)',ink:'var(--ink)',muted:'var(--muted)',wire:'var(--wire)',accent:'var(--accent)',paper:'var(--paper)',vac:'var(--panel-2)',warn:'var(--warn)',screen:true};
 const EXPORT_C={card:'#ffffff',edge:'#c9d2da',ink:'#16202a',muted:'#56636f',wire:'#97a5b2',accent:'#0e6b70',paper:'#f3f5f7',vac:'#f5f7f9',warn:'#a8650f',screen:false};
@@ -463,6 +483,8 @@ const isLeaving=n=>!!n&&!viewOnly&&off.has(n.id)&&!isVacant(n);
 let hideMoney=false;try{hideMoney=localStorage.getItem('organograma-ocultar-salarios')==='1'}catch(e){}
 const BRL=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
 const money=v=>hideMoney?'R$ ••••••':BRL.format(v||0);
+const BRLc=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL',notation:'compact',maximumFractionDigits:1});
+const moneyShort=v=>hideMoney?'R$ •••':(v>=10000?BRLc.format(v||0):BRL.format(v||0).replace(/,00$/,''));
 const fmtNum=v=>Number(v).toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
 /* Salário por cargo: o valor preenchido numa pessoa vale para as outras do mesmo cargo que ainda não têm salário */
 const cargoKey=t=>key(t).replace(/\s+/g,' ');
@@ -508,7 +530,8 @@ function norm(d){d=d||{};return{
   email:String(d.email||'').slice(0,160),phone:String(d.phone||'').slice(0,60),
   photo:okPhoto(d.photo)?String(d.photo):'',color:okColor(d.color)?d.color:'',
   kind:d.kind==='assistant'?'assistant':'staff',collapsed:!!d.collapsed,
-  lvl:Math.max(0,Math.min(9,Math.round(Number(d.lvl)||0)))}}
+  lvl:Math.max(0,Math.min(9,Math.round(Number(d.lvl)||0))),
+  turno:[1,2,3].includes(Number(d.turno))?Number(d.turno):0}}
 const ser=n=>JSON.stringify(norm(n));
 function normMeta(d){d=d||{};return{title:String(d.title||'Organograma').slice(0,80),compact:d.compact!==false}}
 function snapshot(){return JSON.stringify({meta,people:[...nodes.values()].map(n=>({id:n.id,...norm(n),...(sal.has(n.id)?{salary:sal.get(n.id)}:{}),...(off.has(n.id)?{off:off.get(n.id)}:{})}))})}
@@ -619,7 +642,8 @@ function wiresPath(list){
 }
 function cardMarkup(n,C,F,photoSrc){
   const col=nodeColor(n),isSel=C.screen&&n.id===sel,cy=H/2;
-  let s=`<g class="card" data-id="${esc(n.id)}" transform="translate(${n._x} ${n._y})">`;
+  const dim=C.screen&&shiftView&&n.turno!==shiftView;
+  let s=`<g class="card${dim?' dim':''}" data-id="${esc(n.id)}" transform="translate(${n._x} ${n._y})">`;
   if(isSel)s+=`<rect x="-5" y="-5" width="${W+10}" height="${H+10}" rx="14" style="fill:none;stroke:${C.accent};stroke-width:2.5px"/>`;
   const vac=isVacant(n),leaving=C.screen&&isLeaving(n);
   s+=`<rect class="cbg" width="${W}" height="${H}" rx="10" style="fill:${vac?C.vac:C.card};stroke:${leaving?'var(--danger)':C.edge};stroke-width:${leaving?1.5:1}px${n.kind==='assistant'||leaving?';stroke-dasharray:5 4':''}"/>`;
@@ -637,7 +661,10 @@ function cardMarkup(n,C,F,photoSrc){
   const tl=wrap(n.title,F.title,mw,2);
   s+=`<text x="${tx}" y="31" style="font:${F.name};fill:${C.ink}">${esc(name)}</text>`;
   tl.forEach((t,i)=>{s+=`<text x="${tx}" y="${50+i*15.5}" style="font:${F.title};fill:${C.muted}">${esc(t)}</text>`});
-  if(n.dept){const dt=ellip(n.dept.toUpperCase(),F.dept,mw-12);s+=`<circle cx="${tx+3.5}" cy="${H-15.5}" r="3.5" style="fill:${col}"/><text x="${tx+12}" y="${H-12}" style="font:${F.dept};letter-spacing:.06em;fill:${C.muted}">${esc(dt)}</text>`}
+  if(n.turno){const tt=TURNO_TAG[n.turno],tw2=Math.max(30,tw(tt,F.dept)+14);s+=`<rect x="${W-10-tw2}" y="${H-24}" width="${tw2}" height="17" rx="8.5" style="fill:none;stroke:${C.edge};stroke-width:1px"/><text x="${W-10-tw2/2}" y="${H-12}" text-anchor="middle" style="font:${F.dept};letter-spacing:.04em;fill:${C.muted}">${tt}</text>`}
+  if(n.dept){let dt=n.dept.toUpperCase();const avail=(n.turno?W-10-Math.max(30,tw(TURNO_TAG[n.turno],F.dept)+14)-8:W-10)-(tx+12);
+    const wd=t=>tw(t,F.dept)+t.length*0.6; // conta o espaçamento entre letras
+    if(wd(dt)>avail){while(dt.length>1&&wd(dt+'…')>avail)dt=dt.slice(0,-1);dt=dt.trimEnd()+'…'}s+=`<circle cx="${tx+3.5}" cy="${H-15.5}" r="3.5" style="fill:${col}"/><text x="${tx+12}" y="${H-12}" style="font:${F.dept};letter-spacing:.06em;fill:${C.muted}">${esc(dt)}</text>`}
   const hasKids=kidsOf(n.id).length>0;
   if(hasKids&&(C.screen||n.collapsed)){
     const lab=n.collapsed?'+'+(n._desc>999?'999':n._desc):'−';
@@ -1082,12 +1109,16 @@ const chartIsShared=()=>{const c=charts.find(x=>x.id===chartId);return !!(c&&c.s
 /* ---------------- ações ---------------- */
 function maxOrd(pid){const k=kidsOf(pid);return k.length?Math.max(...k.map(c=>c.ord)):0}
 function isDesc(ancestor,id){let cur=nodes.get(id),g=0;while(cur&&cur.parentId&&g++<5000){if(cur.parentId===ancestor)return true;cur=nodes.get(cur.parentId)}return false}
+/* Turno de trabalho */
+const TURNOS={1:'1º turno',2:'2º turno',3:'Administrativo'},TURNO_TAG={1:'1º T',2:'2º T',3:'ADM'};
+let shiftView=0; // 0 = geral; 1, 2, 3 = destaca só esse turno
+function parseTurno(t){t=key(t);if(!t)return 0;if(/adm|comerc|geral/.test(t))return 3;if(/2|segund/.test(t))return 2;if(/1|primeir/.test(t))return 1;return 0}
 function newPerson(pid,extra){buildIndex();const id=uid();const p=pid?nodes.get(pid):null;
-  nodes.set(id,{id,...norm({parentId:pid||'',ord:maxOrd(pid||'')+1,name:'Novo colaborador',title:'Cargo',dept:p&&p.kind!=='assistant'?p.dept:(p?p.dept:''),...extra})});return id}
+  nodes.set(id,{id,...norm({parentId:pid||'',ord:maxOrd(pid||'')+1,turno:p&&p.turno!==3?p.turno:0,name:'Novo colaborador',title:'Cargo',dept:p&&p.kind!=='assistant'?p.dept:(p?p.dept:''),...extra})});return id}
 function addChild(pid,kind){const p=nodes.get(pid);if(p&&p.collapsed)p.collapsed=false;const id=newPerson(pid,{kind:kind||'staff'});sel=id;commit();buildPanel(true);ensureVisible(id);focusName()}
 function addSibling(id){const n=nodes.get(id);if(!n)return;buildIndex();
   const sib=kidsOf(n.parentId),i=sib.indexOf(n),next=sib[i+1];
-  const nid=newPerson(n.parentId,{ord:next?(n.ord+next.ord)/2:n.ord+1,dept:n.dept,kind:n.kind});sel=nid;commit();buildPanel(true);ensureVisible(nid);focusName()}
+  const nid=newPerson(n.parentId,{ord:next?(n.ord+next.ord)/2:n.ord+1,dept:n.dept,kind:n.kind,turno:n.turno});sel=nid;commit();buildPanel(true);ensureVisible(nid);focusName()}
 function reparent(id,pid){if(!id||id===pid)return false;if(pid&&isDesc(id,pid))return false;
   const n=nodes.get(id);if(!n)return false;buildIndex();
   n.parentId=pid||'';n.ord=maxOrd(pid||'')+1;const p=pid&&nodes.get(pid);if(p&&p.collapsed)p.collapsed=false;commit();return true}
@@ -1216,6 +1247,7 @@ function buildViewPanel(n){
   <dl class="ro">
     ${n.email?`<dt>E-mail</dt><dd>${esc(n.email)}</dd>`:''}
     ${n.phone?`<dt>Telefone</dt><dd>${esc(n.phone)}</dd>`:''}
+    ${n.turno?`<dt>Turno</dt><dd>${TURNOS[n.turno]}</dd>`:''}
     ${n.lvl?`<dt>Nível do cargo</dt><dd>Nível ${n.lvl}</dd>`:''}
     <dt>Reporta a</dt><dd>${mg?`<button class="lnk" data-go="${esc(mg.id)}">${esc(mg.name||'Sem nome')}</button>${mg.title?` · ${esc(mg.title)}`:''}`:'Ninguém (topo do organograma)'}</dd>
     <dt>Equipe</dt><dd>${direct} direto${direct===1?'':'s'} · ${total} no total${teamVac?` · <b style="color:var(--warn)">${teamVac} vaga${teamVac===1?'':'s'}</b>`:''}</dd>
@@ -1246,6 +1278,7 @@ function buildPanel(open){
   <div class="field"><label for="f-name">Nome</label><input id="f-name" data-k="name" maxlength="120"></div>
   <div class="field"><label for="f-title">Cargo</label><input id="f-title" data-k="title" maxlength="160"></div>
   <div class="field"><label for="f-dept">Área / departamento</label><input id="f-dept" data-k="dept" list="deptList" maxlength="80"><datalist id="deptList">${depts.map(d=>`<option value="${esc(d)}">`).join('')}</datalist></div>
+  <div class="field"><label for="f-turno">Turno</label><select id="f-turno"><option value="0">— Não informado</option><option value="1">1º turno</option><option value="2">2º turno</option><option value="3">Administrativo</option></select></div>
   <div class="grid2"><div class="field"><label for="f-email">E-mail</label><input id="f-email" data-k="email" type="email" maxlength="160"></div><div class="field"><label for="f-phone">Telefone / ramal</label><input id="f-phone" data-k="phone" maxlength="60"></div></div>
   <div class="field"><label for="f-sal">${isVacant(n)?'Salário previsto da vaga':'Salário mensal'} (R$)</label>${hideMoney?'<div class="money-hidden">Valores ocultos · <button class="lnk" data-a="showmoney">Mostrar</button></div>':'<input id="f-sal" inputmode="decimal" autocomplete="off" placeholder="0,00">'}<small class="sal-note">Vale também para as outras posições com o mesmo cargo que estão sem salário. Visível só para você: não aparece no link de visualização nem na imagem exportada.</small></div>
   <div class="field"><label for="f-mgr">Reporta a</label><select id="f-mgr"><option value="">— Ninguém (topo do organograma)</option>${options.map(m=>`<option value="${esc(m.id)}">${esc(m.name||'Sem nome')}${m.title?' · '+esc(m.title):''}</option>`).join('')}</select></div>
@@ -1272,6 +1305,7 @@ function fillPanel(force){
   const inPanel=panel.contains(document.activeElement);
   for(const el of pinner.querySelectorAll('[data-k]')){if(force||document.activeElement!==el)el.value=n[el.dataset.k]||''}
   const fon=$('#f-offnote');if(fon&&(force||document.activeElement!==fon))fon.value=(off.get(n.id)||{}).note||'';
+  const ftu=$('#f-turno');if(ftu&&(force||document.activeElement!==ftu))ftu.value=String(n.turno||0);
   const flv=$('#f-lvl');if(flv&&(force||document.activeElement!==flv))flv.value=String(n.lvl||0);
   const fsal=$('#f-sal');if(fsal&&(force||document.activeElement!==fsal)){const v=sal.get(n.id);fsal.value=v!=null?fmtNum(v):'';fsal.classList.remove('bad')}
   const mg=$('#f-mgr');if(mg&&(force||document.activeElement!==mg))mg.value=n.parentId&&nodes.has(n.parentId)?n.parentId:'';
@@ -1311,8 +1345,26 @@ function moneyHTML(all,vacs,legend){
   :'<small>Preencha o salário no painel de cada pessoa para ver a folha total aqui. Só você vê esses valores.</small>'}
   </div>`;
 }
+function shiftHTML(everyone){
+  const present=[1,2,3].filter(t=>everyone.some(n=>n.turno===t));
+  if(!present.length)return {seg:'',table:''};
+  const anyOff=!viewOnly&&everyone.some(isLeaving),anySal=!viewOnly&&everyone.some(n=>sal.has(n.id));
+  const row=(label,list,t,cls)=>{const v=list.filter(isVacant).length,o=anyOff?list.filter(isLeaving).length:0,f=list.reduce((a,n)=>a+(sal.get(n.id)||0),0);
+    return `<tr ${t!=null?`data-shift="${t}"`:''} class="${cls||''}${t!=null&&t===shiftView?' on':''}"><td>${label}</td><td>${list.length}</td><td>${list.length-v}</td><td class="${v?'v':''}">${v}</td>${anyOff?`<td class="${o?'o':''}">${o}</td>`:''}${anySal?`<td title="${money(f)}">${moneyShort(f)}</td>`:''}</tr>`};
+  const none=everyone.filter(n=>!n.turno);
+  const table=`<div class="field"><span class="fl">Por turno</span><div class="shift-tbl-wrap"><table class="shift-tbl"><thead><tr><th>Turno</th><th>Total</th><th>Ocup.</th><th>Vagas</th>${anyOff?'<th>Saídas</th>':''}${anySal?'<th>Folha</th>':''}</tr></thead><tbody>
+    ${present.map(t=>row(t===3?'Adm.':TURNOS[t],everyone.filter(n=>n.turno===t),t)).join('')}
+    ${none.length?row('Sem turno',none,null):''}
+    ${row('Geral',everyone,0,'total')}
+  </tbody></table></div><small class="scope-note">Clique num turno para destacá-lo no organograma e ver os números só dele.</small></div>`;
+  const seg=`<div class="shift-seg" role="group" aria-label="Turno"><button data-shift="0" aria-pressed="${!shiftView}">Geral</button>${present.map(t=>`<button data-shift="${t}" aria-pressed="${shiftView===t}" title="${TURNOS[t]}">${t===3?'Adm.':TURNOS[t]}</button>`).join('')}</div>`;
+  return {seg,table};
+}
 function overviewHTML(){
-  buildIndex();const all=[...nodes.values()];
+  buildIndex();const everyone=[...nodes.values()];
+  if(shiftView&&!everyone.some(n=>n.turno===shiftView))shiftView=0;
+  const sh=shiftHTML(everyone);
+  const all=shiftView?everyone.filter(n=>n.turno===shiftView):everyone;
   let depth=0;const dfs=(id,d,seen)=>{depth=Math.max(depth,d);for(const k of kidsOf(id))if(!seen.has(k.id)){seen.add(k.id);dfs(k.id,d+1,seen)}};
   const seen=new Set();for(const r of kidsOf(''))dfs(r.id,1,seen);
   const dm=new Map();
@@ -1321,10 +1373,13 @@ function overviewHTML(){
   const vacs=all.filter(isVacant),occ=all.length-vacs.length,pct=all.length?Math.round(occ/all.length*100):0;
   const areas=legend.filter(x=>x.k!=='~').length;
   return `
-  <div class="p-head"><span class="eyebrow">Visão geral</span><button class="btn icon sheet-close" data-a="close" aria-label="Fechar">${ICON.close}</button></div>
+  <div class="p-head"><span class="eyebrow">Visão geral${shiftView?' · '+TURNOS[shiftView]:''}</span><button class="btn icon sheet-close" data-a="close" aria-label="Fechar">${ICON.close}</button></div>
+  ${sh.seg}
+  ${shiftView?`<div class="scope-note">Mostrando só o <b>${TURNOS[shiftView]}</b>. Os outros cartões ficam apagados no organograma.</div>`:''}
   <div class="stats"><div class="stat"><b>${all.length}</b><span>quadro total</span></div><div class="stat"><b>${occ}</b><span>ocupadas</span></div><div class="stat vac"><b>${vacs.length}</b><span>vagas em aberto</span></div></div>
   ${all.length?`<div class="fill"><div class="fill-bar" role="img" aria-label="${pct}% do quadro preenchido"><i style="width:${pct}%"></i></div><small>${pct}% do quadro preenchido</small></div>`:''}
   <div class="stats two"><div class="stat"><b>${depth}</b><span>níveis</span></div><div class="stat"><b>${areas}</b><span>áreas</span></div></div>
+  ${shiftView?'':sh.table}
   ${viewOnly||!all.length?'':moneyHTML(all,vacs,legend)}
   ${offHTML(all)}
   ${vacs.length?`<div class="field"><span class="fl">Vagas em aberto</span><ul class="vac-list">${vacs.sort((a,b)=>key(a.dept).localeCompare(key(b.dept))||key(a.title).localeCompare(key(b.title))).map(n=>{const mg=nodes.get(n.parentId);return `<li><button data-vac="${esc(n.id)}"><i style="background:${nodeColor(n)}"></i><span>${esc(n.title||'Cargo não informado')}<small>${esc([n.dept,mg&&!isVacant(mg)?'reporta a '+mg.name:''].filter(Boolean).join(' · '))}</small></span></button></li>`}).join('')}</ul></div>`:''}
@@ -1338,6 +1393,7 @@ function overviewHTML(){
     <dt><kbd>Ctrl</kbd> + roda</dt><dd>zoom</dd>`:`
     <dt>Clique</dt><dd>seleciona o cartão para editar</dd>
     <dt>Arrastar cartão</dt><dd>solte sobre outra pessoa para mudar o gestor</dd>
+    <dt>Turno</dt><dd>escolha no painel da pessoa; clique num turno da tabela para destacá-lo</dd>
     <dt>Desligamento</dt><dd>marque no painel da pessoa; só você vê e, ao concluir, a posição vira vaga</dd>
     <dt>Nível do cargo</dt><dd>organiza a equipe de um gestor em faixas, sem mudar a quem cada um responde</dd>
     <dt>Arrastar foto</dt><dd>solte uma imagem sobre um cartão</dd>
@@ -1356,6 +1412,10 @@ pinner.addEventListener('input',e=>{const el=e.target,n=sel&&nodes.get(sel);
 pinner.addEventListener('focusin',e=>{if(e.target.id==='f-sal'&&sel)salEditStart={id:sel,v:sal.get(sel)}});
 pinner.addEventListener('change',e=>{const el=e.target;
   if(el.id==='f-offnote'){pushHist();updateUndo();return}
+  if(el.id==='f-turno'&&sel){const n=nodes.get(sel);if(!n)return;const v=Number(el.value)||0;if(v===n.turno)return;n.turno=v;commit();
+    const team=[];{const st=[n.id],seen=new Set([n.id]);while(st.length){for(const k of kidsOf(st.pop())){if(seen.has(k.id))continue;seen.add(k.id);if(k.turno!==v)team.push(k);st.push(k.id)}}}
+    if(team.length)toast(`${v?TURNOS[v]:'Turno removido'} em ${n.name||'esta pessoa'}.`,`Aplicar à equipe abaixo (${team.length})`,()=>{team.forEach(k=>{const o=nodes.get(k.id);if(o)o.turno=v});commit();toast(`Turno aplicado a ${team.length} ${team.length===1?'pessoa':'pessoas'} da equipe.`,'Desfazer',undo)});
+    return}
   if(el.id==='f-lvl'&&sel){const n=nodes.get(sel);if(!n)return;const v=Number(el.value)||0;if(v===n.lvl)return;
     n.lvl=v;const ck=cargoKey(n.title),changed=[];
     if(ck)for(const o of nodes.values()){if(o.id!==n.id&&cargoKey(o.title)===ck&&o.lvl!==v){changed.push([o.id,o.lvl]);o.lvl=v}}
@@ -1386,12 +1446,15 @@ pinner.addEventListener('change',e=>{const el=e.target;
   if(el.id==='f-mgr'){if(!reparent(sel,el.value)){toast('Não é possível: essa pessoa faz parte da equipe dela.');fillPanel(true)}else{ensureVisible(sel)}}});
 pinner.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.matches('input'))e.target.blur()});
 pinner.addEventListener('click',e=>{
+  const tr=e.target.closest('tr[data-shift]');
+  if(tr){const t=Number(tr.dataset.shift)||0;shiftView=t===shiftView?0:t;render();buildPanel();return}
   const b=e.target.closest('button');const n=sel&&nodes.get(sel);
   if(!b){if(e.target.closest('#ph')&&n){n.photo?openPhoto(n.id):pickPhoto(n.id)}return}
   if(b.dataset.a==='close'){panel.classList.remove('open');return}
   if(b.dataset.a==='fillcargo'){const k=fillBlanksByCargo();if(k){commit();toast(`${k} ${k===1?'posição preenchida':'posições preenchidas'} com o salário do mesmo cargo.`,'Desfazer',undo)}return}
   if(b.dataset.a==='togglemoney'||b.dataset.a==='showmoney'){hideMoney=b.dataset.a==='showmoney'?false:!hideMoney;try{localStorage.setItem('organograma-ocultar-salarios',hideMoney?'1':'0')}catch(e){}buildPanel();return}
   if(b.dataset.go){sel=b.dataset.go;reveal(b.dataset.go);return}
+  if(b.dataset.shift!=null&&!b.closest('tr')){shiftView=Number(b.dataset.shift)||0;render();buildPanel();return}
   if(b.dataset.vac){reveal(b.dataset.vac);return}
   if(b.dataset.a==='offmark'||b.dataset.a==='offcancel'||b.dataset.a==='offdone'){const n=sel&&nodes.get(sel);if(!n)return;
     if(b.dataset.a==='offmark'){off.set(n.id,{note:'',at:Date.now()});commit();buildPanel();setTimeout(()=>$('#f-offnote')?.focus(),30);return}
@@ -1559,7 +1622,7 @@ function parseCSV(text){
   if(f||row.length){row.push(f);rows.push(row)}
   return rows.map(r=>r.map(x=>x.trim())).filter(r=>r.some(Boolean));
 }
-const HEAD={name:['nome','name','colaborador','funcionario','pessoa','nome completo'],title:['cargo','funcao','title','posicao'],dept:['area','departamento','setor','depto','department'],mgr:['gestor','superior','chefe','lider','responsavel','reporta a','gestor imediato','manager'],email:['email','e-mail'],phone:['telefone','ramal','fone','celular','phone'],sal:['salario','salario mensal','salario base','remuneracao','salary'],lvl:['nivel','nivel do cargo','level'],kind:['assistente','tipo']};
+const HEAD={name:['nome','name','colaborador','funcionario','pessoa','nome completo'],title:['cargo','funcao','title','posicao'],dept:['area','departamento','setor','depto','department'],mgr:['gestor','superior','chefe','lider','responsavel','reporta a','gestor imediato','manager'],email:['email','e-mail'],phone:['telefone','ramal','fone','celular','phone'],sal:['salario','salario mensal','salario base','remuneracao','salary'],lvl:['nivel','nivel do cargo','level'],turno:['turno','shift'],kind:['assistente','tipo']};
 function importRows(rows,replace){
   if(!rows.length)return 0;
   const h=rows[0].map(key);const idx={};
@@ -1571,7 +1634,7 @@ function importRows(rows,replace){
   const made=[];
   body.forEach((r,i)=>{const name=r[idx.name];if(!name)return;const id=uid()+i;
     const kindRaw=idx.kind!=null?key(r[idx.kind]):'';
-    nodes.set(id,{id,...norm({name,title:r[idx.title]||'',dept:r[idx.dept]||'',email:idx.email!=null?r[idx.email]:'',phone:idx.phone!=null?r[idx.phone]:'',ord:i,lvl:idx.lvl!=null?parseInt(r[idx.lvl],10)||0:0,kind:/assist|^sim$|^x$/.test(kindRaw)?'assistant':'staff'})});
+    nodes.set(id,{id,...norm({name,title:r[idx.title]||'',dept:r[idx.dept]||'',email:idx.email!=null?r[idx.email]:'',phone:idx.phone!=null?r[idx.phone]:'',ord:i,lvl:idx.lvl!=null?parseInt(r[idx.lvl],10)||0:0,turno:idx.turno!=null?parseTurno(r[idx.turno]):0,kind:/assist|^sim$|^x$/.test(kindRaw)?'assistant':'staff'})});
     if(idx.sal!=null){const sv=parseMoney(r[idx.sal]);if(sv!==null&&!Number.isNaN(sv))sal.set(id,sv)}
     byName.set(key(name),id);made.push([id,idx.mgr!=null?r[idx.mgr]:'']);
   });

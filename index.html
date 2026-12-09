@@ -486,7 +486,8 @@ function norm(d){d=d||{};return{
   name:String(d.name||'').slice(0,120),title:String(d.title||'').slice(0,160),dept:String(d.dept||'').slice(0,80),
   email:String(d.email||'').slice(0,160),phone:String(d.phone||'').slice(0,60),
   photo:okPhoto(d.photo)?String(d.photo):'',color:okColor(d.color)?d.color:'',
-  kind:d.kind==='assistant'?'assistant':'staff',collapsed:!!d.collapsed}}
+  kind:d.kind==='assistant'?'assistant':'staff',collapsed:!!d.collapsed,
+  lvl:Math.max(0,Math.min(9,Math.round(Number(d.lvl)||0)))}}
 const ser=n=>JSON.stringify(norm(n));
 function normMeta(d){d=d||{};return{title:String(d.title||'Organograma').slice(0,80),compact:d.compact!==false}}
 function snapshot(){return JSON.stringify({meta,people:[...nodes.values()].map(n=>({id:n.id,...norm(n),...(sal.has(n.id)?{salary:sal.get(n.id)}:{})}))})}
@@ -505,6 +506,15 @@ function buildIndex(){
 function countDesc(id,seen=new Set()){let c=0;for(const k of kidsOf(id)){if(seen.has(k.id))continue;seen.add(k.id);c+=1+countDesc(k.id,seen)}return c}
 const isLeafAsst=c=>c.kind==='assistant'&&kidsOf(c.id).length===0;
 function leaf(n){n._kids=[];n._mode='';n._l=n._r=W/2;n._h=H;n._desc=n.collapsed?countDesc(n.id):0}
+/* Nível do cargo: pessoas com o mesmo gestor ficam em faixas (nível 1 mais perto do gestor).
+   Quem não tem nível fica na primeira faixa. Todas continuam ligadas ao gestor. */
+const LGAP=18,CORR=44;
+function levelGroups(list){
+  const lv=list.map(c=>c.lvl||0).filter(Boolean);if(!lv.length)return [list];
+  const min=Math.min(...lv);const m=new Map();
+  for(const c of list){const k=c.lvl||min;if(!m.has(k))m.set(k,[]);m.get(k).push(c)}
+  return [...m.keys()].sort((a,b)=>a-b).map(k=>m.get(k));
+}
 function measure(n,visited){
   visited.add(n.id);
   const all=kidsOf(n.id).filter(c=>!visited.has(c.id));
@@ -520,19 +530,35 @@ function measure(n,visited){
   if(staff.length){
     const leafy=meta.compact&&staff.length>=3&&staff.every(c=>c.collapsed||kidsOf(c.id).length===0);
     if(leafy){
-      const top=H+34+ablock;
-      staff.forEach((c,i)=>{visited.add(c.id);leaf(c);n._kids.push({n:c,dx:(i%2?1:-1)*(AO+W/2),dy:top+Math.floor(i/2)*(H+AS)})});
-      l=Math.max(l,AO+W);r=Math.max(r,staff.length>1?AO+W:W/2);
-      h=Math.max(h,top+Math.ceil(staff.length/2)*(H+AS)-AS+(staff[staff.length-1].collapsed?12:0));
+      const top=H+34+ablock;let y=top,two=false,lastC=null;
+      levelGroups(staff).forEach((g,gi)=>{
+        if(gi>0)y+=LGAP;
+        g.forEach((c,i)=>{visited.add(c.id);leaf(c);n._kids.push({n:c,dx:(i%2?1:-1)*(AO+W/2),dy:y+Math.floor(i/2)*(H+AS)});if(i%2)two=true;lastC=c});
+        y+=Math.ceil(g.length/2)*(H+AS);
+      });
+      l=Math.max(l,AO+W);r=Math.max(r,two?AO+W:W/2);
+      h=Math.max(h,y-AS+(lastC&&lastC.collapsed?12:0));
       n._mode='stack';
     }else{
       const base=H+GY+ablock;
       const ms=staff.filter(c=>!visited.has(c.id)).map(c=>(measure(c,visited),c));
       if(!ms.length){n._l=l;n._r=r;n._h=h;return}
-      const cs=[];let x=0;
-      ms.forEach((c,i)=>{if(i>0)x+=ms[i-1]._r+GX+c._l;cs.push(x)});
-      const mid=(cs[0]+cs[cs.length-1])/2;
-      ms.forEach((c,i)=>{const dx=cs[i]-mid;n._kids.push({n:c,dx,dy:base});l=Math.max(l,-(dx-c._l));r=Math.max(r,dx+c._r);h=Math.max(h,base+c._h)});
+      const bands=levelGroups(ms);let top=base;
+      bands.forEach((g,bi)=>{
+        const xs=[];
+        if(bi<bands.length-1){
+          // faixas de cima deixam um corredor no meio para a linha que desce até as faixas de baixo
+          const half=Math.ceil(g.length/2),L=g.slice(0,half),R=g.slice(half);
+          let edge=-CORR/2;for(let i=L.length-1;i>=0;i--){const c=L[i];xs[i]=edge-c._r;edge=xs[i]-c._l-GX}
+          edge=CORR/2;R.forEach((c,i)=>{xs[half+i]=edge+c._l;edge=xs[half+i]+c._r+GX});
+        }else{
+          let x=0;const cs=[];g.forEach((c,i)=>{if(i>0)x+=g[i-1]._r+GX+c._l;cs.push(x)});
+          const mid=(cs[0]+cs[cs.length-1])/2;cs.forEach((v,i)=>xs[i]=v-mid);
+        }
+        let bh=0;
+        g.forEach((c,i)=>{const dx=xs[i];n._kids.push({n:c,dx,dy:top,band:bi});l=Math.max(l,-(dx-c._l));r=Math.max(r,dx+c._r);h=Math.max(h,top+c._h);bh=Math.max(bh,c._h)});
+        top+=bh+GY;
+      });
       n._mode='tree';
     }
   }
@@ -559,11 +585,12 @@ function wiresPath(list){
     const side=[],tree=[];
     for(const k of n._kids)(k.asst||n._mode==='stack'?side:tree).push(k);
     for(const k of side){const my=k.n._y+H/2;end=Math.max(end,my);d+=`M${f(cx)} ${f(my)}H${f(k.dx<0?k.n._x+W:k.n._x)}`}
-    if(tree.length){
-      const busY=tree[0].n._y-30;end=Math.max(end,busY);
-      const xs=tree.map(k=>k.n._x+W/2);
+    const bands=new Map();for(const k of tree){const b=k.band||0;if(!bands.has(b))bands.set(b,[]);bands.get(b).push(k)}
+    for(const band of bands.values()){
+      const busY=band[0].n._y-30;end=Math.max(end,busY);
+      const xs=band.map(k=>k.n._x+W/2);
       d+=`M${f(Math.min(...xs,cx))} ${f(busY)}H${f(Math.max(...xs,cx))}`;
-      for(const k of tree)d+=`M${f(k.n._x+W/2)} ${f(busY)}V${f(k.n._y)}`;
+      for(const k of band)d+=`M${f(k.n._x+W/2)} ${f(busY)}V${f(k.n._y)}`;
     }
     d+=`M${f(cx)} ${f(by)}V${f(end)}`;
   }
@@ -1162,6 +1189,7 @@ function buildViewPanel(n){
   <dl class="ro">
     ${n.email?`<dt>E-mail</dt><dd>${esc(n.email)}</dd>`:''}
     ${n.phone?`<dt>Telefone</dt><dd>${esc(n.phone)}</dd>`:''}
+    ${n.lvl?`<dt>Nível do cargo</dt><dd>Nível ${n.lvl}</dd>`:''}
     <dt>Reporta a</dt><dd>${mg?`<button class="lnk" data-go="${esc(mg.id)}">${esc(mg.name||'Sem nome')}</button>${mg.title?` · ${esc(mg.title)}`:''}`:'Ninguém (topo do organograma)'}</dd>
     <dt>Equipe</dt><dd>${direct} direto${direct===1?'':'s'} · ${total} no total${teamVac?` · <b style="color:var(--warn)">${teamVac} vaga${teamVac===1?'':'s'}</b>`:''}</dd>
   </dl>
@@ -1194,6 +1222,7 @@ function buildPanel(open){
   <div class="grid2"><div class="field"><label for="f-email">E-mail</label><input id="f-email" data-k="email" type="email" maxlength="160"></div><div class="field"><label for="f-phone">Telefone / ramal</label><input id="f-phone" data-k="phone" maxlength="60"></div></div>
   <div class="field"><label for="f-sal">${isVacant(n)?'Salário previsto da vaga':'Salário mensal'} (R$)</label>${hideMoney?'<div class="money-hidden">Valores ocultos · <button class="lnk" data-a="showmoney">Mostrar</button></div>':'<input id="f-sal" inputmode="decimal" autocomplete="off" placeholder="0,00">'}<small class="sal-note">Vale também para as outras posições com o mesmo cargo que estão sem salário. Visível só para você: não aparece no link de visualização nem na imagem exportada.</small></div>
   <div class="field"><label for="f-mgr">Reporta a</label><select id="f-mgr"><option value="">— Ninguém (topo do organograma)</option>${options.map(m=>`<option value="${esc(m.id)}">${esc(m.name||'Sem nome')}${m.title?' · '+esc(m.title):''}</option>`).join('')}</select></div>
+  <div class="field"><label for="f-lvl">Nível do cargo</label><select id="f-lvl"><option value="0">— Sem nível</option>${[1,2,3,4,5,6].map(v=>`<option value="${v}">Nível ${v}${v===1?' (mais alto)':''}</option>`).join('')}</select><small class="sal-note">Organiza quem responde ao mesmo gestor em faixas: nível 1 fica mais perto do gestor. Todos continuam ligados a ele. Vale para as outras posições com o mesmo cargo.</small></div>
   <div class="field"><span class="fl">Posição</span><div class="seg"><button data-kind="staff">Subordinado</button><button data-kind="assistant" ${direct?'disabled title="Quem tem equipe não pode ser assistente"':''}>Assistente</button></div></div>
   <div class="field"><span class="fl">Cor do cartão</span><div class="swatches"><button class="sw auto" data-color="" aria-label="Automática pela área" title="Automática pela área"></button>${PALETTE.map(c=>`<button class="sw" data-color="${c}" style="background:${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>
   <div class="team"><div><b>${direct}</b> direto${direct===1?'':'s'} · <b>${total}</b> no total${teamVac?` · <b style="color:var(--warn)">${teamVac}</b> vaga${teamVac===1?'':'s'}`:''}</div>${direct?`<button class="btn" data-a="collapse">${n.collapsed?'Mostrar equipe':'Recolher equipe'}</button>`:''}</div>
@@ -1210,6 +1239,7 @@ function fillPanel(force){
   const n=sel&&nodes.get(sel);if(!n)return;
   const inPanel=panel.contains(document.activeElement);
   for(const el of pinner.querySelectorAll('[data-k]')){if(force||document.activeElement!==el)el.value=n[el.dataset.k]||''}
+  const flv=$('#f-lvl');if(flv&&(force||document.activeElement!==flv))flv.value=String(n.lvl||0);
   const fsal=$('#f-sal');if(fsal&&(force||document.activeElement!==fsal)){const v=sal.get(n.id);fsal.value=v!=null?fmtNum(v):'';fsal.classList.remove('bad')}
   const mg=$('#f-mgr');if(mg&&(force||document.activeElement!==mg))mg.value=n.parentId&&nodes.has(n.parentId)?n.parentId:'';
   const ph=$('#ph');if(ph){const c=nodeColor(n);ph.style.setProperty('--c',c);
@@ -1265,6 +1295,7 @@ function overviewHTML(){
     <dt><kbd>Ctrl</kbd> + roda</dt><dd>zoom</dd>`:`
     <dt>Clique</dt><dd>seleciona o cartão para editar</dd>
     <dt>Arrastar cartão</dt><dd>solte sobre outra pessoa para mudar o gestor</dd>
+    <dt>Nível do cargo</dt><dd>organiza a equipe de um gestor em faixas, sem mudar a quem cada um responde</dd>
     <dt>Arrastar foto</dt><dd>solte uma imagem sobre um cartão</dd>
     <dt><kbd>Tab</kbd></dt><dd>adiciona subordinado</dd>
     <dt><kbd>Enter</kbd></dt><dd>adiciona colega no mesmo nível</dd>
@@ -1279,7 +1310,17 @@ pinner.addEventListener('input',e=>{const el=e.target,n=sel&&nodes.get(sel);
   if(!n||!el.dataset.k)return;n[el.dataset.k]=el.value;touch();if(el.dataset.k==='name'||el.dataset.k==='dept')fillPanel(false)});
 pinner.addEventListener('focusin',e=>{if(e.target.id==='f-sal'&&sel)salEditStart={id:sel,v:sal.get(sel)}});
 pinner.addEventListener('change',e=>{const el=e.target;
+  if(el.id==='f-lvl'&&sel){const n=nodes.get(sel);if(!n)return;const v=Number(el.value)||0;if(v===n.lvl)return;
+    n.lvl=v;const ck=cargoKey(n.title),changed=[];
+    if(ck)for(const o of nodes.values()){if(o.id!==n.id&&cargoKey(o.title)===ck&&o.lvl!==v){changed.push([o.id,o.lvl]);o.lvl=v}}
+    commit();ensureVisible(n.id);
+    if(changed.length){const k=changed.length;toast(`${v?'Nível '+v:'Sem nível'} aplicado também a ${k} ${k===1?'posição':'posições'} com o cargo “${n.title.trim()}”.`,'Só para esta pessoa',()=>{
+      for(const[id,pv]of changed){const o=nodes.get(id);if(o)o.lvl=pv}commit();toast('Nível mantido só nesta pessoa.')})}
+    return}
   if(el.dataset.k==='title'&&sel){const n=nodes.get(sel);
+    if(n&&!n.lvl){const ck=cargoKey(n.title),cnt=new Map();for(const o of nodes.values())if(o.id!==n.id&&o.lvl&&ck&&cargoKey(o.title)===ck)cnt.set(o.lvl,(cnt.get(o.lvl)||0)+1);
+      let best=0,bc=0;for(const[v,c]of cnt)if(c>bc){best=v;bc=c}
+      if(best){n.lvl=best;touch();fillPanel(true);toast(`Nível ${best} preenchido pelo cargo “${n.title.trim()}”.`)}}
     if(n&&!sal.has(n.id)){const v=cargoSalary(cargoKey(n.title),n.id);if(v!=null){sal.set(n.id,v);touch();fillPanel(true);toast(`Salário de ${money(v)} preenchido pelo cargo “${n.title.trim()}”.`)}}}
   if(el.dataset.k){pushHist();updateUndo();return}
   if(el.id==='f-sal'){
@@ -1467,7 +1508,7 @@ function parseCSV(text){
   if(f||row.length){row.push(f);rows.push(row)}
   return rows.map(r=>r.map(x=>x.trim())).filter(r=>r.some(Boolean));
 }
-const HEAD={name:['nome','name','colaborador','funcionario','pessoa','nome completo'],title:['cargo','funcao','title','posicao'],dept:['area','departamento','setor','depto','department'],mgr:['gestor','superior','chefe','lider','responsavel','reporta a','gestor imediato','manager'],email:['email','e-mail'],phone:['telefone','ramal','fone','celular','phone'],sal:['salario','salario mensal','salario base','remuneracao','salary'],kind:['assistente','tipo']};
+const HEAD={name:['nome','name','colaborador','funcionario','pessoa','nome completo'],title:['cargo','funcao','title','posicao'],dept:['area','departamento','setor','depto','department'],mgr:['gestor','superior','chefe','lider','responsavel','reporta a','gestor imediato','manager'],email:['email','e-mail'],phone:['telefone','ramal','fone','celular','phone'],sal:['salario','salario mensal','salario base','remuneracao','salary'],lvl:['nivel','nivel do cargo','level'],kind:['assistente','tipo']};
 function importRows(rows,replace){
   if(!rows.length)return 0;
   const h=rows[0].map(key);const idx={};
@@ -1479,7 +1520,7 @@ function importRows(rows,replace){
   const made=[];
   body.forEach((r,i)=>{const name=r[idx.name];if(!name)return;const id=uid()+i;
     const kindRaw=idx.kind!=null?key(r[idx.kind]):'';
-    nodes.set(id,{id,...norm({name,title:r[idx.title]||'',dept:r[idx.dept]||'',email:idx.email!=null?r[idx.email]:'',phone:idx.phone!=null?r[idx.phone]:'',ord:i,kind:/assist|^sim$|^x$/.test(kindRaw)?'assistant':'staff'})});
+    nodes.set(id,{id,...norm({name,title:r[idx.title]||'',dept:r[idx.dept]||'',email:idx.email!=null?r[idx.email]:'',phone:idx.phone!=null?r[idx.phone]:'',ord:i,lvl:idx.lvl!=null?parseInt(r[idx.lvl],10)||0:0,kind:/assist|^sim$|^x$/.test(kindRaw)?'assistant':'staff'})});
     if(idx.sal!=null){const sv=parseMoney(r[idx.sal]);if(sv!==null&&!Number.isNaN(sv))sal.set(id,sv)}
     byName.set(key(name),id);made.push([id,idx.mgr!=null?r[idx.mgr]:'']);
   });

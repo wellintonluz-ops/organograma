@@ -530,7 +530,7 @@ function norm(d){d=d||{};return{
   email:String(d.email||'').slice(0,160),phone:String(d.phone||'').slice(0,60),
   photo:okPhoto(d.photo)?String(d.photo):'',color:okColor(d.color)?d.color:'',
   kind:d.kind==='assistant'?'assistant':'staff',collapsed:!!d.collapsed,
-  lvl:Math.max(0,Math.min(9,Math.round(Number(d.lvl)||0))),
+  lvl:Math.max(0,Math.min(10,Math.round(Number(d.lvl)||0))),
   turno:[1,2,3].includes(Number(d.turno))?Number(d.turno):0}}
 const ser=n=>JSON.stringify(norm(n));
 function normMeta(d){d=d||{};return{title:String(d.title||'Organograma').slice(0,80),compact:d.compact!==false}}
@@ -1282,7 +1282,7 @@ function buildPanel(open){
   <div class="grid2"><div class="field"><label for="f-email">E-mail</label><input id="f-email" data-k="email" type="email" maxlength="160"></div><div class="field"><label for="f-phone">Telefone / ramal</label><input id="f-phone" data-k="phone" maxlength="60"></div></div>
   <div class="field"><label for="f-sal">${isVacant(n)?'Salário previsto da vaga':'Salário mensal'} (R$)</label>${hideMoney?'<div class="money-hidden">Valores ocultos · <button class="lnk" data-a="showmoney">Mostrar</button></div>':'<input id="f-sal" inputmode="decimal" autocomplete="off" placeholder="0,00">'}<small class="sal-note">Vale também para as outras posições com o mesmo cargo que estão sem salário. Visível só para você: não aparece no link de visualização nem na imagem exportada.</small></div>
   <div class="field"><label for="f-mgr">Reporta a</label><select id="f-mgr"><option value="">— Ninguém (topo do organograma)</option>${options.map(m=>`<option value="${esc(m.id)}">${esc(m.name||'Sem nome')}${m.title?' · '+esc(m.title):''}</option>`).join('')}</select></div>
-  <div class="field"><label for="f-lvl">Nível do cargo</label><select id="f-lvl"><option value="0">— Sem nível</option>${[1,2,3,4,5,6].map(v=>`<option value="${v}">Nível ${v}${v===1?' (mais alto)':''}</option>`).join('')}</select><small class="sal-note">Organiza quem responde ao mesmo gestor em faixas: nível 1 fica mais perto do gestor. Todos continuam ligados a ele. Vale para as outras posições com o mesmo cargo.</small></div>
+  <div class="field"><label for="f-lvl">Nível do cargo</label><select id="f-lvl"><option value="0">— Sem nível</option>${[1,2,3,4,5,6,7,8,9,10].map(v=>`<option value="${v}">Nível ${v}${v===1?' (mais alto)':''}</option>`).join('')}</select><small class="sal-note">Organiza quem responde ao mesmo gestor em faixas: nível 1 fica mais perto do gestor. Todos continuam ligados a ele. Vale para as outras posições com o mesmo cargo.</small></div>
   <div class="field"><span class="fl">Posição</span><div class="seg"><button data-kind="staff">Subordinado</button><button data-kind="assistant" ${direct?'disabled title="Quem tem equipe não pode ser assistente"':''}>Assistente</button></div></div>
   <div class="field"><span class="fl">Cor do cartão</span><div class="swatches"><button class="sw auto" data-color="" aria-label="Automática pela área" title="Automática pela área"></button>${PALETTE.map(c=>`<button class="sw" data-color="${c}" style="background:${c}" aria-label="Cor ${c}"></button>`).join('')}</div></div>
   <div class="team"><div><b>${direct}</b> direto${direct===1?'':'s'} · <b>${total}</b> no total${teamVac?` · <b style="color:var(--warn)">${teamVac}</b> vaga${teamVac===1?'':'s'}`:''}</div>${direct?`<button class="btn" data-a="collapse">${n.collapsed?'Mostrar equipe':'Recolher equipe'}</button>`:''}</div>
